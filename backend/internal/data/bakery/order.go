@@ -155,7 +155,8 @@ func (d Data) GetRebalanceItems(ctx context.Context, tx *sqlx.Tx, today string) 
 	var out []bakery.RebalanceItem
 	for rows.Next() {
 		var it bakery.RebalanceItem
-		if err := rows.Scan(&it.ResID, &it.OrderID, &it.Kode, &it.Qty, &it.Deliver, &it.Order, &it.DeadlineStr, &it.CurStr); err != nil {
+		if err := rows.Scan(&it.ResID, &it.OrderID, &it.Kode, &it.Qty, &it.Deliver, &it.Order, &it.DeadlineStr, &it.CurStr,
+			&it.LastMove, &it.FreeAfterShift, &it.LegacyProactive, &it.CanceledOnPreviousDay); err != nil {
 			return nil, err
 		}
 		out = append(out, it)

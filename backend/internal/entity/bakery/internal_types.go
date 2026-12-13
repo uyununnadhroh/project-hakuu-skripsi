@@ -77,16 +77,20 @@ type ScoreRow struct {
 	Input ScoreInput
 }
 
-// RebalanceItem order baru/terjadwal yang mungkin digeser ke hari H-nya.
+// RebalanceItem memuat posisi reservasi dan perpindahan terakhir pesanan.
 type RebalanceItem struct {
-	ResID, OrderID int64
-	Kode           string
-	Qty            int
-	Deliver, Order time.Time
-	DeadlineStr    string
-	CurStr         string
-	Deadline, Cur  time.Time
-	Score          float64
+	ResID, OrderID        int64
+	Kode                  string
+	Qty                   int
+	Deliver, Order        time.Time
+	DeadlineStr           string
+	CurStr                string
+	Deadline, Cur         time.Time
+	LastMove              string
+	FreeAfterShift        sql.NullInt64
+	LegacyProactive       bool // format audit lama belum menyimpan sisa H-1
+	CanceledOnPreviousDay bool
+	Score                 float64
 }
 
 // RiskOrder order yang berisiko terlambat.

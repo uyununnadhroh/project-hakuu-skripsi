@@ -165,17 +165,9 @@ func (s Service) rebalance(ctx context.Context) error {
 	return err
 }
 
-// rebalanceOnce dijalankan tiap jam setelah skor dihitung ulang.
-//
-//  1. Menggeser ke hari H: order Baru/Terjadwal (tidak harus sudah masuk jendela
-//     72 jam) berjam kirim >= jam siap (11.00) yang masih diproduksi H-1
-//     dipindah ke hari kirimnya bila kapasitas normal hari H masih cukup, tanpa
-//     menunggu H-1 penuh. H-1 jadi longgar untuk order yang wajib H-1.
-//     Hari yang dikunci (frozen) dan order yang sedang diproduksi tidak disentuh.
-//     Order tidak pernah dimajukan kembali ke H-1 agar tidak bolak-balik.
-//  2. Menandai At risk: order terjadwal yang hari produksinya hari ini (atau
-//     sudah lewat) tetapi belum mulai diproduksi saat jam produksi harian
-//     hampir selesai (WarnHours jam sebelumnya).
+// rebalanceOnce mempertahankan penggeseran proaktif H-1 ke H. Pesanan
+// yang kembali ke H-1 tidak digeser lagi oleh job, tetapi tetap bisa
+// dipindahkan WPS bila ada konflik nyata saat menerima pesanan baru.
 func (s Service) rebalanceOnce(ctx context.Context) error {
 	now := s.now()
 	set, err := s.loadSettings(ctx, nil)
@@ -196,7 +188,12 @@ func (s Service) rebalanceOnce(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	var items []bakery.RebalanceItem
+	type transfer struct {
+		bakery.RebalanceItem
+		target  time.Time
+		advance bool
+	}
+	var items []transfer
 	for _, it := range all {
 		if it.Deadline, err = s.parseDay(it.DeadlineStr); err != nil {
 			return err
@@ -204,46 +201,92 @@ func (s Service) rebalanceOnce(ctx context.Context) error {
 		if it.Cur, err = s.parseDay(it.CurStr); err != nil {
 			return err
 		}
-		// hanya order yang masih punya hari cadangan (hari H) setelah hari produksinya
-		if it.Deadline.After(it.Cur) {
-			it.Score = ComputeScore(bakery.ScoreInput{Qty: it.Qty, DeliverAt: it.Deliver, OrderedAt: it.Order}, now, set).Total
-			items = append(items, it)
-		}
-	}
-	// Hari dikunci urut naik (hindari deadlock); dalam satu hari skor terendah dulu.
-	sort.SliceStable(items, func(i, j int) bool {
-		if !items[i].Cur.Equal(items[j].Cur) {
-			return items[i].Cur.Before(items[j].Cur)
-		}
-		return items[i].Score < items[j].Score
-	})
-
-	for _, it := range items {
-		from, err := s.getDay(ctx, tx, it.Cur, set, now)
-		if err != nil {
-			return err
-		}
-		to, err := s.getDay(ctx, tx, it.Deadline, set, now)
-		if err != nil {
-			return err
-		}
-		if from.Locked || to.Locked || to.Free() < it.Qty {
+		delivery := it.Deliver.In(s.loc)
+		h := DayOf(delivery)
+		prev := AddDays(h, -1)
+		if !it.Deadline.Equal(h) || prev.Before(EarliestDay(delivery, now, set)) {
 			continue
 		}
-		if err := s.bakery.UpdateReservationDay(ctx, tx, it.ResID, fmtDay(it.Deadline)); err != nil {
+		it.Score = ComputeScore(bakery.ScoreInput{Qty: it.Qty, DeliverAt: it.Deliver, OrderedAt: it.Order}, now, set).Total
+		switch {
+		case it.Cur.Equal(h):
+			items = append(items, transfer{it, prev, true})
+		case it.Cur.Equal(prev) && it.LastMove == "" && DeadlineDay(delivery, set).Equal(h):
+			items = append(items, transfer{it, h, false})
+		}
+	}
+	// Dahulukan pemajuan dengan skor tertinggi. Penggeseran proaktif
+	// tetap memakai urutan skor terendah seperti sebelumnya.
+	sort.SliceStable(items, func(i, j int) bool {
+		a, b := items[i], items[j]
+		if !a.Deadline.Equal(b.Deadline) {
+			return a.Deadline.Before(b.Deadline)
+		}
+		if a.advance != b.advance {
+			return a.advance
+		}
+		if a.advance {
+			return a.Score > b.Score
+		}
+		return a.Score < b.Score
+	})
+
+	var moved []transfer
+	for _, it := range items {
+		// Selalu kunci H-1 dahulu, termasuk ketika bergerak mundur dari H.
+		prev, err := s.getDay(ctx, tx, AddDays(it.Deadline, -1), set, now)
+		if err != nil {
 			return err
 		}
-		if err := s.bakery.UpdateOrderProductionDay(ctx, tx, it.OrderID, fmtDay(it.Deadline)); err != nil {
+		h, err := s.getDay(ctx, tx, it.Deadline, set, now)
+		if err != nil {
 			return err
 		}
-		if err := s.audit(ctx, tx, it.OrderID, "sistem", "digeser",
-			map[string]string{"hari_produksi": fmtDay(it.Cur)}, map[string]string{"hari_produksi": fmtDay(it.Deadline)},
-			"Jam kirim >= jam siap dan kapasitas hari kirim cukup; H-1 dilonggarkan untuk pesanan yang wajib H-1"); err != nil {
+		if prev.Locked || h.Locked {
+			continue
+		}
+		if it.advance {
+			if prev.Free() < it.Qty {
+				continue
+			}
+			// Ruang yang dibuka oleh job itu sendiri bukan kapasitas baru.
+			// Pembatalan juga bisa mengembalikan sisa ke angka semula.
+			if !it.CanceledOnPreviousDay && (it.LegacyProactive ||
+				(it.FreeAfterShift.Valid && int64(prev.Free()) <= it.FreeAfterShift.Int64)) {
+				continue
+			}
+		} else if h.Free() < it.Qty {
+			continue
+		}
+		if err := s.bakery.UpdateReservationDay(ctx, tx, it.ResID, fmtDay(it.target)); err != nil {
+			return err
+		}
+		if err := s.bakery.UpdateOrderProductionDay(ctx, tx, it.OrderID, fmtDay(it.target)); err != nil {
+			return err
+		}
+		moved = append(moved, it)
+	}
+
+	// Catat sisa setelah semua perpindahan, supaya dua pesanan dari
+	// tanggal yang sama tidak saling memicu pemajuan pada jam berikutnya.
+	for _, it := range moved {
+		from, to := fmtDay(it.Cur), fmtDay(it.target)
+		after := map[string]interface{}{"hari_produksi": to}
+		action, reason := "dimajukan", "Kapasitas H-1 kembali mencukupi"
+		if !it.advance {
+			prev, err := s.getDay(ctx, tx, it.Cur, set, now)
+			if err != nil {
+				return err
+			}
+			after["sisa_h1"] = prev.Free()
+			action, reason = "digeser", "Kapasitas hari kirim cukup, H-1 dilonggarkan untuk pesanan yang wajib H-1"
+		}
+		if err := s.audit(ctx, tx, it.OrderID, "sistem", action,
+			map[string]string{"hari_produksi": from}, after, reason); err != nil {
 			return err
 		}
 		if err := s.notify(ctx, tx, it.OrderID, fmt.Sprintf(
-			"Order %s digeser dari %s ke %s (hari kirim) agar kapasitas H-1 longgar untuk pesanan yang wajib H-1.",
-			it.Kode, fmtDay(it.Cur), fmtDay(it.Deadline))); err != nil {
+			"Order %s %s dari %s ke %s. %s.", it.Kode, action, from, to, reason)); err != nil {
 			return err
 		}
 	}
