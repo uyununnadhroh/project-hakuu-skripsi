@@ -72,11 +72,23 @@ const (
 	updOrderScore  = "UpdOrderScore"
 	qUpdOrderScore = `UPDATE orders SET skor_j = ?, skor_q = ?, skor_w = ?, skor_total = ?, skor_dihitung_pada = ? WHERE id = ?`
 
+	// Audit sebelum sisa_h1 dicatat hanya membedakan penggeseran proaktif
+	// dari WPS lewat alasan. Jangan langsung membalik jadwal lama saat upgrade.
 	getRebalanceItems  = "GetRebalanceItems"
 	qGetRebalanceItems = `SELECT r.id, o.id, o.kode, r.jumlah, o.waktu_kirim, o.waktu_pesan,
-					DATE_FORMAT(o.hari_deadline,'%Y-%m-%d'), DATE_FORMAT(r.tanggal,'%Y-%m-%d')
+					DATE_FORMAT(o.hari_deadline,'%Y-%m-%d'), DATE_FORMAT(r.tanggal,'%Y-%m-%d'),
+					COALESCE(m.aksi, ''), JSON_UNQUOTE(JSON_EXTRACT(m.data_sesudah, '$.sisa_h1')),
+					COALESCE(m.aksi = 'digeser' AND m.alasan LIKE 'Jam kirim >= jam siap dan kapasitas hari kirim cukup%', 0),
+					EXISTS (SELECT 1 FROM audit_log a JOIN orders x ON x.id = a.order_id
+						WHERE a.id > m.id AND a.aksi = 'status_batal'
+						AND x.hari_produksi = DATE_SUB(DATE(o.waktu_kirim), INTERVAL 1 DAY))
 				FROM capacity_reservations r JOIN orders o ON o.id = r.order_id
-				WHERE o.status IN ('baru','terjadwal') AND r.tipe = 'tetap' AND r.lembur = 0 AND r.tanggal > ?`
+				LEFT JOIN audit_log m ON m.id = (
+					SELECT MAX(l.id) FROM audit_log l
+					WHERE l.order_id = o.id AND l.aksi IN ('digeser','dimajukan'))
+				WHERE o.status IN ('baru','terjadwal') AND r.tipe = 'tetap' AND r.lembur = 0
+					AND r.tanggal = o.hari_produksi AND r.tanggal > ?
+				ORDER BY r.tanggal, r.id FOR UPDATE`
 
 	getRiskOrders  = "GetRiskOrders"
 	qGetRiskOrders = `SELECT id, kode FROM orders WHERE status = 'terjadwal' AND hari_produksi <= ?`

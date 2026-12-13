@@ -450,7 +450,7 @@ func (s Service) findReplacement(ctx context.Context, tx *sqlx.Tx, c bakery.Cand
 		if err != nil {
 			return time.Time{}, false, err
 		}
-		if st.Base-(st.Used+delta[fmtDay(d)]) >= c.Qty {
+		if !st.Locked && st.Base-(st.Used+delta[fmtDay(d)]) >= c.Qty {
 			return d, true, nil
 		}
 	}
