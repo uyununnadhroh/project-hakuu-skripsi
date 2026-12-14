@@ -2,29 +2,33 @@ import { useState, useEffect } from 'react';
 import { useRouter } from 'next/router';
 import { iconIkonPengecekan } from '../../utils/icons';
 import api from '../../services/bakery';
-import { toUiProduct, variantsComplete, variantSummary } from '../../utils/mapper';
+import { bebanPesanan, toUiProduct, variantsComplete, variantSummary } from '../../utils/mapper';
 import { useLoad } from '../../utils/useLoad';
 import ErrorBanner from '../../components/ErrorBanner';
 import PackageCard from '../../components/pesanan/PackageCard';
 import { fmtTgl, ymd } from '../../utils/orderStatus';
 import { getNama, getEmail } from '../../utils/storage';
 
-function CapacitySidebar({ items, preview, pesananBesar, onPilihJam }) {
+function CapacityCard({ items, totalBobot, preview, pesananBesar, onPilihJam }) {
+  if (totalBobot === null) {
+    return (
+      <div className="card p-5">
+        <p className="text-[#2b1d16] text-sm font-semibold">Pengecekan kapasitas</p>
+        <p className="text-[#7e4722] text-xs mt-2">Lengkapi pilihan varian untuk menghitung beban pesanan.</p>
+      </div>
+    );
+  }
   const CAPACITY_DAILY = preview?.capacity ?? 800;
   const totalBox   = items.reduce((s, i) => s + i.qty, 0);
-  // Beban kapasitas = box x bobot produk, dibulatkan ke atas (sama dengan perhitungan server).
-  const totalBobot = Math.ceil(items.reduce((s, i) => s + i.qty * i.bobot, 0) - 1e-9);
   const totalUsed  = (preview?.used ?? 0) + totalBobot;
   const pct        = Math.round((totalUsed / CAPACITY_DAILY) * 100);
   const remaining  = CAPACITY_DAILY - totalUsed;
 
-  const barColor = pct >= 100 ? '#b74b40' : pct >= 90 ? '#a66a17' : '#327a52';
-  const label    = pct >= 100 ? 'Kapasitas penuh' : pct >= 90 ? 'Mendekati penuh' : 'Kapasitas cukup';
-  const labelColor = pct >= 100 ? 'text-[#b74b40]' : pct >= 90 ? 'text-[#a66a17]' : 'text-[#327a52]';
+  const barColor = remaining <= 0 ? '#b74b40' : pct >= 90 ? '#a66a17' : '#327a52';
+  const label    = remaining <= 0 ? 'Kapasitas penuh' : pct >= 90 ? 'Mendekati penuh' : 'Kapasitas cukup';
+  const labelColor = remaining <= 0 ? 'text-[#b74b40]' : pct >= 90 ? 'text-[#a66a17]' : 'text-[#327a52]';
 
   return (
-    <div className="flex flex-col gap-4 w-[280px] shrink-0">
-      {/* Capacity card */}
       <div className="card p-5 flex flex-col gap-4">
         <div className="flex items-start justify-between">
           <p className="text-[#2b1d16] text-sm font-semibold">Pengecekan kapasitas</p>
@@ -75,17 +79,17 @@ function CapacitySidebar({ items, preview, pesananBesar, onPilihJam }) {
             ⚠ Produksi H-1 sudah tidak memungkinkan. Pesanan bisa diproduksi di hari kirim bila jam kirim dinegosiasikan ke {preview.readyLabel} atau lebih.
           </div>
         )}
-        {preview?.dialihkan && pct < 100 && (
+        {preview?.dialihkan && remaining >= 0 && (
           <div className="bg-[#fdf6ec] border border-[#e8c98a] rounded-xl p-3 text-xs text-[#7e4722]">
             ⚠ Kapasitas H-1 penuh. Produksi dialihkan ke hari kirim (jam kirim sudah {preview.readyLabel} atau lebih).
           </div>
         )}
-        {!preview?.dialihkan && pct >= 90 && pct < 100 && (
+        {!preview?.dialihkan && pct >= 90 && remaining > 0 && (
           <div className="bg-[#fdf6ec] border border-[#e8c98a] rounded-xl p-3 text-xs text-[#7e4722]">
             ⚠ Kapasitas H-1 hampir penuh.
           </div>
         )}
-        {pct >= 100 && (
+        {remaining < 0 && (
           <div className="bg-red-50 border border-red-200 rounded-xl p-3 text-xs text-[#b74b40]">
             {preview?.bolehHariH
               ? '✕ Kapasitas H-1 dan hari kirim tidak cukup. Sistem akan mencoba menggeser pesanan lain; bila tetap penuh, pesanan ditolak.'
@@ -130,6 +134,13 @@ function CapacitySidebar({ items, preview, pesananBesar, onPilihJam }) {
           </div>
         )}
       </div>
+  );
+}
+
+function CapacitySidebar({ items, ...props }) {
+  return (
+    <div className="flex flex-col gap-4 w-[280px] shrink-0">
+      <CapacityCard items={items} {...props} />
 
       {/* Order summary */}
       {items.length > 0 && (
@@ -198,7 +209,8 @@ export default function InputPesanan() {
   // paket pilih varian tampil sebagai kartu; produk biasa tetap di tabel
   const packages = allProducts.filter(p => p.maxVariants > 0);
   const regularProducts = allProducts.filter(p => !p.maxVariants);
-  const variantsIncomplete = orderItems.some(i => !variantsComplete(i));
+  const load = bebanPesanan(orderItems);
+  const variantsIncomplete = load === null;
 
   // Batas H-1 (jam siap, default 11.00): jam kirim sebelum ini wajib diproduksi H-1.
   // Hari H hanya boleh dipakai bila jam kirim >= jam siap.
@@ -217,7 +229,6 @@ export default function InputPesanan() {
   const bisaKeLangkah = { 1: true, 2: bisaLangkah2, 3: bisaLangkah3 };
   const maxRek = Number(prm.maks_tawaran_jam ?? 3);
   const stepJam = Math.max(1, Number(prm.pembulatan_jam ?? 1));
-  const load = Math.ceil(orderItems.reduce((s, i) => s + i.qty * i.bobot, 0) - 1e-9);
 
   // Pesanan besar mendadak (meniru server): di atas batas_pesanan_besar dan dipesan
   // kurang dari min_hari_pesanan_besar hari sebelum tanggal kirim.
@@ -761,7 +772,7 @@ export default function InputPesanan() {
         </div>
 
         {/* Right: capacity sidebar */}
-        <CapacitySidebar items={orderItems} preview={sidebarPreview} pesananBesar={pesananBesar} onPilihJam={setJamKirim} />
+        <CapacitySidebar items={orderItems} totalBobot={load} preview={sidebarPreview} pesananBesar={pesananBesar} onPilihJam={setJamKirim} />
       </div>
     </div>
   );

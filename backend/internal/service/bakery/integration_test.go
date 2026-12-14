@@ -564,3 +564,62 @@ func TestAuditLogIncludesData(t *testing.T) {
 	}
 	t.Errorf("entri reservasi dengan order_id dan data sesudah tidak ditemukan: %v", logs)
 }
+
+func TestReservasiMenurutVarian(t *testing.T) {
+	e := setup(t, 800, 0)
+	ctx := context.Background()
+	yes, no := true, false
+	pid, err := e.svc.AddProduct(ctx, bakery.ProductInput{
+		Nama: "Paket Hemat isi 2", Harga: 20000, MaksVarian: 2,
+		Variants: []bakery.VariantInput{
+			{Nama: "A", Bertopping: &yes}, {Nama: "B", Bertopping: &no},
+			{Nama: "C", Bertopping: &yes}, {Nama: "D", Bertopping: &no},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	products, err := e.svc.ListProducts(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var vs []bakery.ProductVariant
+	for _, p := range products {
+		if p.ID == pid {
+			vs = p.Variants
+		}
+	}
+	if len(vs) != 4 || vs[1].Bertopping == nil || *vs[1].Bertopping {
+		t.Fatalf("varian tersimpan salah: %+v", vs)
+	}
+	item := func(qty, a, b int) bakery.Item {
+		return bakery.Item{ProductID: pid, Qty: qty, Variants: []bakery.ItemVariant{
+			{VariantID: vs[a].ID}, {VariantID: vs[b].ID},
+		}}
+	}
+	used := 0
+	for _, tc := range []struct {
+		items []bakery.Item
+		load  int
+	}{
+		{[]bakery.Item{item(100, 0, 1)}, 74},
+		{[]bakery.Item{item(100, 2, 0)}, 82},
+		{[]bakery.Item{item(100, 1, 3)}, 100},
+		{[]bakery.Item{item(2, 0, 1), item(3, 2, 0)}, 4}, // ceil(1,48 + 2,46)
+	} {
+		if _, err := e.svc.AcceptOrder(ctx, bakery.NewOrder{Items: tc.items, DeliverAt: at(14, 9, 0)}); err != nil {
+			t.Fatal(err)
+		}
+		used += tc.load
+		if got := e.used(t, "2026-10-13"); got != used {
+			t.Fatalf("kapasitas terpakai = %d, ingin %d", got, used)
+		}
+	}
+	if _, err := e.db.Exec("UPDATE product_variants SET bertopping=NULL WHERE id=?", vs[1].ID); err != nil {
+		t.Fatal(err)
+	}
+	_, err = e.svc.AcceptOrder(ctx, bakery.NewOrder{Items: []bakery.Item{item(100, 0, 1)}, DeliverAt: at(14, 9, 0)})
+	if !errors.Is(err, bakery.ErrValidation) || e.used(t, "2026-10-13") != used {
+		t.Fatalf("varian tanpa jenis semestinya ditolak tanpa reservasi: %v", err)
+	}
+}

@@ -1,6 +1,6 @@
 /**
  * Pilih varian untuk satu paket.
- *   variants : [{ id, name, optionLabel, options }]
+ *   variants : [{ id, name, bertopping, optionLabel, options }]
  *   max      : jumlah varian yang wajib dipilih (= isi paket)
  *   selected : [{ id, opsi }]
  * Saat batas tercapai, chip yang belum dipilih nonaktif; yang sudah dipilih tetap bisa dibatalkan.
@@ -43,13 +43,16 @@ const VariantPicker = ({ variants, max, selected, onChange }) => {
                 <span className="text-[#7e4722] text-xs font-medium">{selected.length}/{max} dipilih</span>
             </div>
 
+            {variants.some(v => v.bertopping == null) && (
+                <p className="text-[#a66a17] text-xs">Atur jenis topping varian yang belum ditandai di Kelola Produk sebelum memilihnya.</p>
+            )}
             {variants.length === 0 ? (
-                <p className="text-[#b74b40] text-xs">Paket ini belum punya varian. Tambahkan varian di database terlebih dahulu.</p>
+                <p className="text-[#b74b40] text-xs">Paket ini belum punya varian. Tambahkan varian di Kelola Produk.</p>
             ) : (
                 <div className="flex gap-2 flex-wrap">
                     {variants.map((v) => {
                         const on = isSelected(v.id);
-                        const disabled = !on && full;
+                        const disabled = !on && (full || v.bertopping == null);
                         return (
                             <button
                                 key={v.id}
@@ -65,6 +68,9 @@ const VariantPicker = ({ variants, max, selected, onChange }) => {
                             >
                                 {on && <IconCheck />}
                                 {v.name}
+                                <span className="text-[10px] font-normal">
+                                    · {v.bertopping == null ? "Belum diatur" : v.bertopping ? "Bertopping" : "Tanpa topping"}
+                                </span>
                             </button>
                         );
                     })}

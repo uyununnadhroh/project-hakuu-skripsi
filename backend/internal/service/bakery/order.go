@@ -98,11 +98,23 @@ func (s Service) priceItems(ctx context.Context, tx *sqlx.Tx, items []bakery.Ite
 				return 0, 0, 0, nil, err
 			}
 		}
-		if err := CheckVariants(p.MaksVarian, avail, it.Variants); err != nil {
+		topping, err := CheckVariants(p.MaksVarian, avail, it.Variants)
+		if err != nil {
 			return 0, 0, 0, nil, fmt.Errorf("%w: produk %d: %v", bakery.ErrValidation, it.ProductID, err)
 		}
+		bobot := p.Bobot
+		if p.MaksVarian > 0 {
+			// Komposisi paket berasal dari varian yang dipilih, bukan bobot katalog.
+			jenis := "campuran"
+			if topping == 0 {
+				jenis = "tanpa_topping"
+			} else if topping == p.MaksVarian {
+				jenis = "bertopping"
+			}
+			bobot = HitungBobot(jenis, p.MaksVarian, topping)
+		}
 		boxes += it.Qty
-		load += float64(it.Qty) * p.Bobot
+		load += float64(it.Qty) * bobot
 		total += p.Harga * float64(it.Qty)
 		lines = append(lines, line{it.ProductID, it.Qty, p.Harga, it.Variants})
 	}

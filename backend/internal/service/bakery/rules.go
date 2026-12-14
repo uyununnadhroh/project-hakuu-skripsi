@@ -205,20 +205,21 @@ func AHP(m [][]float64) (weights []float64, cr float64, err error) {
 	return weights, cr, nil
 }
 
-// CheckVariants memvalidasi pilihan varian satu baris order.
+// CheckVariants memvalidasi pilihan varian satu baris order dan menghitung roti bertopping.
 //   - maks = 0 (produk biasa): tidak boleh ada varian.
 //   - maks > 0 (paket pilih varian): tepat maks varian, tanpa duplikat, semuanya
 //     milik paket itu; varian yang punya opsi tambahan wajib memilih salah satu
 //     opsinya, varian tanpa opsi tidak boleh membawa opsi.
-func CheckVariants(maks int, avail []bakery.ProductVariant, chosen []bakery.ItemVariant) error {
+func CheckVariants(maks int, avail []bakery.ProductVariant, chosen []bakery.ItemVariant) (int, error) {
+	topping := 0
 	if maks <= 0 {
 		if len(chosen) > 0 {
-			return errors.New("produk ini tidak memakai varian")
+			return 0, errors.New("produk ini tidak memakai varian")
 		}
-		return nil
+		return topping, nil
 	}
 	if len(chosen) != maks {
-		return fmt.Errorf("pilih tepat %d varian (dipilih %d)", maks, len(chosen))
+		return 0, fmt.Errorf("pilih tepat %d varian (dipilih %d)", maks, len(chosen))
 	}
 	byID := make(map[int64]bakery.ProductVariant, len(avail))
 	for _, v := range avail {
@@ -228,15 +229,21 @@ func CheckVariants(maks int, avail []bakery.ProductVariant, chosen []bakery.Item
 	for _, c := range chosen {
 		v, ok := byID[c.VariantID]
 		if !ok {
-			return fmt.Errorf("varian %d tidak tersedia untuk paket ini", c.VariantID)
+			return 0, fmt.Errorf("varian %d tidak tersedia untuk paket ini", c.VariantID)
 		}
 		if seen[c.VariantID] {
-			return fmt.Errorf("varian %s dipilih lebih dari sekali", v.Nama)
+			return 0, fmt.Errorf("varian %s dipilih lebih dari sekali", v.Nama)
 		}
 		seen[c.VariantID] = true
+		if v.Bertopping == nil {
+			return 0, fmt.Errorf("atur jenis topping varian %s di Kelola Produk", v.Nama)
+		}
+		if *v.Bertopping {
+			topping++
+		}
 		if len(v.OpsiPilihan) == 0 {
 			if c.Opsi != "" {
-				return fmt.Errorf("varian %s tidak punya pilihan tambahan", v.Nama)
+				return 0, fmt.Errorf("varian %s tidak punya pilihan tambahan", v.Nama)
 			}
 			continue
 		}
@@ -252,10 +259,10 @@ func CheckVariants(maks int, avail []bakery.ProductVariant, chosen []bakery.Item
 			if label == "" {
 				label = "pilihan"
 			}
-			return fmt.Errorf("pilih %s yang valid untuk varian %s", label, v.Nama)
+			return 0, fmt.Errorf("pilih %s yang valid untuk varian %s", label, v.Nama)
 		}
 	}
-	return nil
+	return topping, nil
 }
 
 // Batas paket pilih varian.
@@ -264,12 +271,24 @@ const (
 	MaxOpsiVarian = 20 // pilihan tambahan per varian paling banyak
 )
 
+func checkJenisVarian(list []bakery.VariantInput) error {
+	for _, v := range list {
+		if (v.Aktif == nil || *v.Aktif) && v.Bertopping == nil {
+			return fmt.Errorf("%w: pilih bertopping atau tanpa topping untuk varian %s", bakery.ErrValidation, v.Nama)
+		}
+	}
+	return nil
+}
+
 // NormVariants memeriksa dan merapikan daftar varian sebuah produk.
 //   - maks 0 = produk biasa: tidak boleh punya varian
 //   - nama varian wajib, maksimal 60 karakter, tidak boleh dobel (tanpa beda huruf besar/kecil)
 //   - pilihan tambahan (mis. isian selai) tidak boleh kosong/dobel; labelnya bawaan "Pilihan"
 //   - varian aktif minimal sebanyak isi paket, supaya pesanan selalu bisa dipenuhi
 func NormVariants(maks int, in []bakery.VariantInput) ([]bakery.ProductVariant, error) {
+	if err := checkJenisVarian(in); err != nil {
+		return nil, err
+	}
 	if maks < 0 || maks > MaxIsiPaket {
 		return nil, fmt.Errorf("%w: isi paket harus 0 sampai %d varian", bakery.ErrValidation, MaxIsiPaket)
 	}
@@ -320,7 +339,7 @@ func NormVariants(maks int, in []bakery.VariantInput) ([]bakery.ProductVariant, 
 		if on {
 			aktif++
 		}
-		out = append(out, bakery.ProductVariant{ID: v.ID, Nama: nama, OpsiLabel: label, OpsiPilihan: opsi, Aktif: on})
+		out = append(out, bakery.ProductVariant{ID: v.ID, Nama: nama, OpsiLabel: label, OpsiPilihan: opsi, Bertopping: v.Bertopping, Aktif: on})
 	}
 	if aktif < maks {
 		return nil, fmt.Errorf("%w: paket isi %d butuh minimal %d varian aktif (baru %d)", bakery.ErrValidation, maks, maks, aktif)

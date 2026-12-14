@@ -55,7 +55,7 @@ func scanVariants(rows *sqlx.Rows) ([]bakery.ProductVariant, error) {
 	for rows.Next() {
 		var v bakery.ProductVariant
 		var opsi []byte
-		if err := rows.Scan(&v.ID, &v.ProductID, &v.Nama, &v.OpsiLabel, &opsi, &v.Aktif); err != nil {
+		if err := rows.Scan(&v.ID, &v.ProductID, &v.Nama, &v.OpsiLabel, &opsi, &v.Aktif, &v.Bertopping); err != nil {
 			return nil, err
 		}
 		if len(opsi) > 0 {
@@ -97,7 +97,7 @@ func (d Data) InsertProductVariant(ctx context.Context, tx *sqlx.Tx, productID i
 	if err != nil {
 		return err
 	}
-	_, err = d.st(ctx, tx, insProductVariant).ExecContext(ctx, productID, v.Nama, nullStr(v.OpsiLabel), opsi, v.Aktif, urutan)
+	_, err = d.st(ctx, tx, insProductVariant).ExecContext(ctx, productID, v.Nama, nullStr(v.OpsiLabel), opsi, v.Aktif, v.Bertopping, urutan)
 	return err
 }
 
@@ -106,7 +106,7 @@ func (d Data) UpdateProductVariant(ctx context.Context, tx *sqlx.Tx, productID i
 	if err != nil {
 		return err
 	}
-	_, err = d.st(ctx, tx, updProductVariant).ExecContext(ctx, v.Nama, nullStr(v.OpsiLabel), opsi, v.Aktif, urutan, v.ID, productID)
+	_, err = d.st(ctx, tx, updProductVariant).ExecContext(ctx, v.Nama, nullStr(v.OpsiLabel), opsi, v.Aktif, v.Bertopping, urutan, v.ID, productID)
 	return err
 }
 

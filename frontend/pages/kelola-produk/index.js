@@ -28,8 +28,8 @@ function ProductModal({ mode, product, cats, onClose, onSave }) {
   const paketProblem = form.isPaket ? variantProblem(form.maxVariants, form.variants) : '';
   const isi = Number(form.isiBox);
   const topping = Number(form.isiTopping);
-  const isiProblem = komposisiProblem(form.jenis, isi, topping);
-  const bobot = isiProblem ? null : hitungBobot(form.jenis, isi, topping);
+  const isiProblem = form.isPaket ? '' : komposisiProblem(form.jenis, isi, topping);
+  const bobot = form.isPaket || isiProblem ? null : hitungBobot(form.jenis, isi, topping);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [err, setErr] = useState('');
   const [saving, setSaving] = useState(false);
@@ -80,43 +80,45 @@ function ProductModal({ mode, product, cats, onClose, onSave }) {
               {cats.map(c => <option key={c}>{c}</option>)}
             </select>
           </div>
-          <div className="flex flex-col gap-2">
-            <label className="text-[#2b1d16] text-sm">Jenis produksi</label>
-            <select className="input-field" value={form.jenis}
-              onChange={e => setForm(f => ({ ...f, jenis: e.target.value }))}>
-              <option>Tanpa topping</option>
-              <option>Bertopping</option>
-              <option>Campuran</option>
-            </select>
-          </div>
-          <div className="flex gap-3">
-            <div className="flex flex-col gap-2 flex-1">
-              <label className="text-[#2b1d16] text-sm">Isi per box (roti)</label>
-              <input className="input-field" type="number" min="1" value={form.isiBox}
-                onChange={e => setForm(f => ({ ...f, isiBox: e.target.value }))}
-                placeholder="3" />
+          {!form.isPaket && (<>
+            <div className="flex flex-col gap-2">
+              <label className="text-[#2b1d16] text-sm">Jenis produksi</label>
+              <select className="input-field" value={form.jenis}
+                onChange={e => setForm(f => ({ ...f, jenis: e.target.value }))}>
+                <option>Tanpa topping</option>
+                <option>Bertopping</option>
+                <option>Campuran</option>
+              </select>
             </div>
-            {form.jenis === 'Campuran' && (
+            <div className="flex gap-3">
               <div className="flex flex-col gap-2 flex-1">
-                <label className="text-[#2b1d16] text-sm">Roti bertopping per box</label>
-                <input className="input-field" type="number" min="1" value={form.isiTopping}
-                  onChange={e => setForm(f => ({ ...f, isiTopping: e.target.value }))}
-                  placeholder="1" />
+                <label className="text-[#2b1d16] text-sm">Isi per box (roti)</label>
+                <input className="input-field" type="number" min="1" value={form.isiBox}
+                  onChange={e => setForm(f => ({ ...f, isiBox: e.target.value }))}
+                  placeholder="3" />
               </div>
-            )}
-          </div>
-          {isiProblem
-            ? <p className="text-[#b74b40] text-xs -mt-3">{isiProblem}</p>
-            : (
-              <div className="bg-[#faf6ee] rounded-xl px-4 py-3 -mt-2">
-                <p className="text-[#2b1d16] text-sm">
-                  Bobot kapasitas: <span className="font-semibold">{bobot.toLocaleString('id-ID', { minimumFractionDigits: 2 })} ×</span>
-                </p>
-                <p className="text-[#8a7768] text-xs mt-0.5">
-                  100 box produk = {Math.ceil(100 * bobot - 1e-9)} box kapasitas
-                </p>
-              </div>
-            )}
+              {form.jenis === 'Campuran' && (
+                <div className="flex flex-col gap-2 flex-1">
+                  <label className="text-[#2b1d16] text-sm">Roti bertopping per box</label>
+                  <input className="input-field" type="number" min="1" value={form.isiTopping}
+                    onChange={e => setForm(f => ({ ...f, isiTopping: e.target.value }))}
+                    placeholder="1" />
+                </div>
+              )}
+            </div>
+            {isiProblem
+              ? <p className="text-[#b74b40] text-xs -mt-3">{isiProblem}</p>
+              : (
+                <div className="bg-[#faf6ee] rounded-xl px-4 py-3 -mt-2">
+                  <p className="text-[#2b1d16] text-sm">
+                    Bobot kapasitas: <span className="font-semibold">{bobot.toLocaleString('id-ID', { minimumFractionDigits: 2 })} ×</span>
+                  </p>
+                  <p className="text-[#8a7768] text-xs mt-0.5">
+                    100 box produk = {Math.ceil(100 * bobot - 1e-9)} box kapasitas
+                  </p>
+                </div>
+              )}
+          </>)}
           <div className="flex flex-col gap-2">
             <label className="text-[#2b1d16] text-sm">Harga (Rp)</label>
             <input className="input-field" type="number" value={form.price}
@@ -285,7 +287,7 @@ export default function KelolaProduk() {
 
   const filtered = products.filter(p => {
     const matchSearch = p.name.toLowerCase().includes(search.toLowerCase());
-    const matchJenis  = filterJenis === 'Semua jenis' || p.jenis === filterJenis;
+    const matchJenis  = filterJenis === 'Semua jenis' || (p.maxVariants ? 'Pilih varian' : p.jenis) === filterJenis;
     const matchStatus = filterStatus === 'Semua status'
       || (filterStatus === 'Aktif' && p.active)
       || (filterStatus === 'Nonaktif' && !p.active);
@@ -304,8 +306,8 @@ export default function KelolaProduk() {
       maks_varian: form.isPaket ? Number(form.maxVariants) : 0,
       variants: form.isPaket ? form.variants.map(toVariantPayload) : [],
     };
-    // bobot dihitung server dari jenis + isi box
-    const komposisi = {
+    // Komposisi paket baru diketahui ketika pembeli memilih varian.
+    const komposisi = form.isPaket ? {} : {
       jenis: JENIS_VALUE[form.jenis],
       isi_box: Number(form.isiBox),
       isi_topping: form.jenis === 'Campuran' ? Number(form.isiTopping) : undefined,
@@ -376,7 +378,7 @@ export default function KelolaProduk() {
               Dihitung per roti
             </span>
           </div>
-          <p className="text-[#2b1d16] text-[22px] font-semibold leading-[42px]">0,41 × topping + sisa ÷ isi</p>
+          <p className="text-[#2b1d16] text-[22px] font-semibold leading-[42px]">0,41 × topping + sisa ÷ 3</p>
           <p className="text-[#8a7768] text-sm">Isi 3 (1 topping + 2 polos) = 1,08</p>
         </div>
       </div> */}
@@ -409,6 +411,7 @@ export default function KelolaProduk() {
             <option>Tanpa topping</option>
             <option>Bertopping</option>
             <option>Campuran</option>
+            <option>Pilih varian</option>
           </select>
         </div>
         <div className="flex flex-col gap-2 w-[200px]">
@@ -456,10 +459,14 @@ export default function KelolaProduk() {
             </div>
             <p className="w-[120px] text-sm text-[#2b1d16]">Rp {p.price.toLocaleString('id-ID')}</p>
             <div className="w-[180px]">
-              <p className="text-sm text-[#78685c]">{p.jenis}</p>
-              {/* <p className="text-xs text-[#8a7768]">
-                Isi {p.isiBox}{p.jenis === 'Campuran' ? ` (${p.isiTopping} topping)` : ''} · bobot {Number(p.bobot).toLocaleString('id-ID', { minimumFractionDigits: 2 })}
-              </p> */}
+              <p className="text-sm text-[#78685c]">{p.maxVariants ? 'Pilih varian' : p.jenis}</p>
+              {p.maxVariants > 0 ? (
+                p.variants.some(v => v.active && v.bertopping == null)
+                  ? <p className="text-xs text-[#a66a17]">Atur jenis topping</p>
+                  : <p className="text-xs text-[#8a7768]">Bobot sesuai pilihan</p>
+              ) : (
+                <p className="text-xs text-[#8a7768]">Bobot {Number(p.bobot).toLocaleString('id-ID', { minimumFractionDigits: 2 })} per box</p>
+              )}
             </div>
             <div className="w-[120px]">
               <button onClick={() => handleToggle(p)} className="block">

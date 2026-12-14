@@ -44,6 +44,7 @@ CREATE TABLE product_variants (
   nama         VARCHAR(60) NOT NULL,
   opsi_label   VARCHAR(60) NULL,
   opsi_pilihan JSON NULL,
+  bertopping BOOLEAN NULL, -- NULL untuk varian lama yang belum diklasifikasi
   aktif        BOOLEAN NOT NULL DEFAULT TRUE,
   urutan       INT NOT NULL DEFAULT 0,
   UNIQUE KEY uq_product_variant (product_id, nama),

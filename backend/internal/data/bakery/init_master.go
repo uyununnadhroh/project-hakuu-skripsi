@@ -8,25 +8,25 @@ const (
 
 	// semua varian (termasuk nonaktif, untuk Kelola Produk); Input Pesanan hanya memakai yang aktif
 	listProductVariants  = "ListProductVariants"
-	qListProductVariants = `SELECT id, product_id, nama, COALESCE(opsi_label,''), opsi_pilihan, aktif
+	qListProductVariants = `SELECT id, product_id, nama, COALESCE(opsi_label,''), opsi_pilihan, aktif, bertopping
 				FROM product_variants ORDER BY product_id, urutan, id`
 
 	getVariantsByProduct  = "GetVariantsByProduct"
-	qGetVariantsByProduct = `SELECT id, product_id, nama, COALESCE(opsi_label,''), opsi_pilihan, aktif
+	qGetVariantsByProduct = `SELECT id, product_id, nama, COALESCE(opsi_label,''), opsi_pilihan, aktif, bertopping
 				FROM product_variants WHERE product_id = ? AND aktif = TRUE ORDER BY urutan, id`
 
 	getAllVariantsLock  = "GetAllVariantsLock"
-	qGetAllVariantsLock = `SELECT id, product_id, nama, COALESCE(opsi_label,''), opsi_pilihan, aktif
+	qGetAllVariantsLock = `SELECT id, product_id, nama, COALESCE(opsi_label,''), opsi_pilihan, aktif, bertopping
 				FROM product_variants WHERE product_id = ? ORDER BY urutan, id FOR UPDATE`
 
 	countVariantUsage  = "CountVariantUsage"
 	qCountVariantUsage = `SELECT COUNT(*) FROM order_item_variants WHERE variant_id = ?`
 
 	insProductVariant  = "InsProductVariant"
-	qInsProductVariant = `INSERT INTO product_variants (product_id, nama, opsi_label, opsi_pilihan, aktif, urutan) VALUES (?,?,?,?,?,?)`
+	qInsProductVariant = `INSERT INTO product_variants (product_id, nama, opsi_label, opsi_pilihan, aktif, bertopping, urutan) VALUES (?,?,?,?,?,?,?)`
 
 	updProductVariant  = "UpdProductVariant"
-	qUpdProductVariant = `UPDATE product_variants SET nama = ?, opsi_label = ?, opsi_pilihan = ?, aktif = ?, urutan = ?
+	qUpdProductVariant = `UPDATE product_variants SET nama = ?, opsi_label = ?, opsi_pilihan = ?, aktif = ?, bertopping = ?, urutan = ?
 				WHERE id = ? AND product_id = ?`
 
 	delProductVariant  = "DelProductVariant"

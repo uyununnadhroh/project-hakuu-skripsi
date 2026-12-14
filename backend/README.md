@@ -58,12 +58,13 @@ bakery-scheduler/
 | `internal/domain/` | `internal/service/bakery/rules.go`, tipe-tipenya di `internal/entity/bakery/rules.go` |
 | struct di `store` (OrderRow, Report, ...) | `internal/entity/bakery/` |
 
-**Yang tidak berubah:** URL endpoint, method, format JSON request/response, dan kode status HTTP.
-Frontend `hakuu-web` tidak perlu diubah. Database juga tidak berubah.
+Untuk perhitungan bobot per varian, gunakan versi frontend dan backend yang sama dan terapkan migrasi 011 pada database lama.
 
 ## Menjalankan (Windows PowerShell + XAMPP)
 1. Start MySQL di XAMPP. Database `bakery` sudah ada (dari `db/schema.sql`).
-   Database lama: jalankan juga `db/migrations_002_laporan.sql`, `db/migrations_003_frontend.sql`, `db/migrations_004_penanggung_jawab.sql`, `db/migrations_005_jam_kirim.sql`, `db/migrations_006_paket_varian.sql`, `db/migrations_007_konfirmasi_pengiriman.sql`, `db/migrations_008_jam_operasional.sql`, `db/migrations_009_pesanan_besar.sql`, dan `db/migrations_010_isi_box.sql` (berurutan; 002–004, 006, dan 010 cukup sekali).
+   Database lama: jalankan juga `db/migrations_002_laporan.sql`, `db/migrations_003_frontend.sql`, `db/migrations_004_penanggung_jawab.sql`, `db/migrations_005_jam_kirim.sql`, `db/migrations_006_paket_varian.sql`, `db/migrations_007_konfirmasi_pengiriman.sql`, `db/migrations_008_jam_operasional.sql`, `db/migrations_009_pesanan_besar.sql`,
+   `db/migrations_010_isi_box.sql` dan `db/migrations_011_bobot_varian.sql` secara berurutan. Jalankan hanya migrasi yang belum diterapkan.
+   Bila sudah sampai 010, cukup impor 011 sebelum menjalankan backend. Buka **Kelola Produk → Edit** lalu tandai jenis topping tiap varian aktif dan simpan. Migrasi 011 tidak mengubah pesanan atau reservasi lama.
    Contoh paket pilih varian (Paket Hemat isi 2/3/4): `db/seed_paket_varian.sql` (opsional).
 2. Cek `files/etc/bakery-scheduler/bakery-scheduler.development.yaml`: DSN database dan ganti `jwt.secret`
    dengan string acak minimal 32 karakter.
@@ -131,13 +132,22 @@ dipindahkan otomatis.
 Contoh order: `{"items":[{"product_id":1,"qty":30}],"deliver_at":"2026-10-20 15:00","customer":{"nama":"Bu Sari","telepon":"0812","alamat":"Jl. Mawar"}}`
 
 Bobot kapasitas produk dihitung otomatis dari `jenis`, `isi_box` (roti per box, default 3), dan `isi_topping`
-(roti bertopping, wajib untuk campuran). Patokannya box isi 3 bertopping = 1,23, jadi 1 roti bertopping = 0,41:
-tanpa topping = 1,00 per box; bertopping = 0,41 × isi; campuran = 0,41 × roti bertopping + roti tanpa topping ÷ isi.
-Contoh `{"jenis":"campuran","isi_box":4,"isi_topping":2}` → bobot 1,32. Kirim `bobot` hanya untuk mengisi manual.
+(roti bertopping, wajib untuk campuran). Patokannya box isi 3 bertopping = 1,23, jadi 1 roti bertopping = 0,41.
 
-Paket pilih varian lewat `POST /api/products` / `PATCH /api/products/{id}`: kirim `maks_varian` (isi paket, 0 = produk biasa)
-dan `variants` (daftar lengkap, menggantikan yang lama). Contoh:
-`{"maks_varian":3,"variants":[{"id":2,"nama":"Coklat"},{"nama":"Lava","opsi_label":"Isian selai","opsi_pilihan":["Stroberi","Nanas"]},{"nama":"Keju","aktif":false}]}`.
+- Semua tanpa topping = 1,00 per box.
+- Semua bertopping = 0,41 × isi.
+- Campuran = 0,41 × jumlah roti bertopping + jumlah roti tanpa topping ÷ 3.
+
+Pembagi tetap 3 untuk semua ukuran box. Bulatkan bobot per box ke dua desimal, kalikan dengan jumlah box, lalu bulatkan total semua baris ke atas satu kali.
+
+Contoh `{"jenis":"campuran","isi_box":4,"isi_topping":2}` → bobot 1,49. Kirim `bobot` hanya untuk mengisi manual.
+
+Untuk paket pilih varian, kirim `maks_varian` (isi paket, 0 = produk biasa) dan `variants` (daftar lengkap, menggantikan yang lama). Berikut contoh perubahan melalui `PATCH /api/products/{id}`.
+
+`{"maks_varian":2,"variants":[{"id":2,"nama":"Coklat","bertopping":true},{"nama":"Lava","bertopping":false,"opsi_label":"Isian selai","opsi_pilihan":["Stroberi","Nanas"]},{"nama":"Keju","aktif":false}]}`.
+Setiap varian aktif wajib memiliki `bertopping` bernilai `true` atau `false`. Nilai `null` pada data lama berarti belum diatur.
+Untuk paket, server menghitung bobot dari varian terpilih saat menerima pesanan. Kolom produk `bobot`, `jenis`, `isi_box` dan `isi_topping` berlaku untuk produk biasa.
+Contoh paket di atas berbobot 0,74 per box sehingga 100 box memakai 74 box kapasitas.
 Varian aktif minimal sebanyak `maks_varian`. Varian lama yang tidak dikirim dihapus, atau dinonaktifkan bila sudah pernah dipesan.
 `GET /api/products` mengirim semua varian beserta `aktif`; Input Pesanan hanya menampilkan yang aktif.
 

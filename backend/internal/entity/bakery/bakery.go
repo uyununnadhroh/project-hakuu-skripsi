@@ -73,6 +73,7 @@ type VariantInput struct {
 	ID          int64    `json:"id,omitempty"`
 	Nama        string   `json:"nama"`
 	OpsiLabel   string   `json:"opsi_label"`
+	Bertopping  *bool    `json:"bertopping"` // nil = jenis varian lama belum diatur
 	OpsiPilihan []string `json:"opsi_pilihan"`
 	Aktif       *bool    `json:"aktif"` // kosong = aktif
 }
@@ -319,6 +320,7 @@ type ProductVariant struct {
 	ProductID   int64    `json:"-"`
 	Nama        string   `json:"nama"`
 	OpsiLabel   string   `json:"opsi_label,omitempty"`   // mis. "Isian selai"
+	Bertopping  *bool    `json:"bertopping"`             // nil = jenis varian lama belum diatur
 	OpsiPilihan []string `json:"opsi_pilihan,omitempty"` // mis. ["Stroberi","Blueberry"]
 	Aktif       bool     `json:"aktif"`
 }

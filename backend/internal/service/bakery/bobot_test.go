@@ -21,10 +21,11 @@ func TestHitungBobot(t *testing.T) {
 		{"tanpa_topping", 6, 0, 1.00},
 		{"campuran", 3, 1, 1.08},
 		{"campuran", 3, 2, 1.15},
-		{"campuran", 2, 1, 0.91},
-		{"campuran", 4, 1, 1.16},
-		{"campuran", 4, 2, 1.32},
-		{"campuran", 6, 3, 1.73},
+		{"campuran", 2, 1, 0.74},
+		{"campuran", 4, 1, 1.41},
+		{"campuran", 4, 2, 1.49},
+		{"campuran", 4, 3, 1.56},
+		{"campuran", 6, 3, 2.23},
 	}
 	for _, c := range cases {
 		if got := HitungBobot(c.jenis, c.isi, c.topping); got != c.want {

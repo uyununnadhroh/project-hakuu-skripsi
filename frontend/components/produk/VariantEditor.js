@@ -1,16 +1,19 @@
+import { bobotPaket } from "../../utils/mapper";
+
 /**
  * Atur isi paket & daftar varian (Kelola Produk).
  *   maxVariants : isi paket (jumlah varian yang dipilih pembeli per box)
- *   variants    : [{ id, name, optionLabel, optionsText, active }]
+ *   variants    : [{ id, name, bertopping, optionLabel, optionsText, active }]
  *                 optionsText = pilihan tambahan dipisah koma, mis. "Stroberi, Blueberry"
  * Varian yang dihapus tapi sudah pernah dipesan akan dinonaktifkan oleh server.
  */
-export const emptyVariant = () => ({ id: undefined, name: "", optionLabel: "", optionsText: "", active: true, showOpsi: false });
+export const emptyVariant = () => ({ id: undefined, name: "", bertopping: null, optionLabel: "", optionsText: "", active: true, showOpsi: false });
 
 /** Data varian dari toUiProduct -> baris editor. */
 export const toEditorVariant = (v) => ({
     id: v.id,
     name: v.name,
+    bertopping: v.bertopping,
     optionLabel: v.optionLabel,
     optionsText: v.options.join(", "),
     active: v.active,
@@ -21,6 +24,7 @@ export const toEditorVariant = (v) => ({
 export const toVariantPayload = (v) => ({
     id: v.id,
     nama: v.name.trim(),
+    bertopping: v.bertopping,
     opsi_label: v.optionLabel.trim(),
     opsi_pilihan: v.optionsText.split(",").map((s) => s.trim()).filter(Boolean),
     aktif: v.active,
@@ -33,9 +37,28 @@ export function variantProblem(maxVariants, variants) {
     if (variants.some((v) => !v.name.trim())) return "Nama varian wajib diisi.";
     const names = variants.map((v) => v.name.trim().toLowerCase());
     if (new Set(names).size !== names.length) return "Ada nama varian yang sama.";
+    if (variants.some(v => v.active && typeof v.bertopping !== "boolean"))
+        return "Pilih bertopping atau tanpa topping untuk setiap varian aktif.";
     const aktif = variants.filter((v) => v.active).length;
     if (aktif < maks) return `Butuh minimal ${maks} varian aktif (baru ${aktif}).`;
     return "";
+}
+
+function BobotPaket({ isi, variants }) {
+    const aktif = variants.filter(v => v.active);
+    const topping = aktif.filter(v => v.bertopping).length;
+    const min = Math.max(0, isi - (aktif.length - topping));
+    const max = Math.min(isi, topping);
+    return (
+        <div className="text-xs text-[#7e4722] space-y-1">
+            <p className="font-semibold">Bobot per box sesuai pilihan pembeli</p>
+            {Array.from({ length: max - min + 1 }, (_, i) => min + i).map(n => (
+                <p key={n}>
+                    {n} bertopping + {isi - n} tanpa topping = {bobotPaket(isi, n).toLocaleString("id-ID", { minimumFractionDigits: 2 })}
+                </p>
+            ))}
+        </div>
+    );
 }
 
 const VariantEditor = ({ maxVariants, variants, onMaxChange, onChange }) => {
@@ -69,6 +92,13 @@ const VariantEditor = ({ maxVariants, variants, onMaxChange, onChange }) => {
                             <button type="button" onClick={() => remove(i)}
                                 className="text-[#dc2626] text-xs hover:underline shrink-0 px-1">Hapus</button>
                         </div>
+                        <select className="input-field" aria-label={`Jenis topping varian ${i + 1}`}
+                            value={v.bertopping == null ? "" : String(v.bertopping)}
+                            onChange={e => set(i, { bertopping: e.target.value === "true" })}>
+                            <option value="" disabled>Pilih jenis topping</option>
+                            <option value="true">Bertopping</option>
+                            <option value="false">Tanpa topping</option>
+                        </select>
                         {v.showOpsi ? (
                             <div className="flex gap-2">
                                 <input className="input-field w-[150px]" value={v.optionLabel} placeholder="Isian selai"
@@ -90,7 +120,8 @@ const VariantEditor = ({ maxVariants, variants, onMaxChange, onChange }) => {
                 </button>
             </div>
 
-            {problem && <p className="text-[#a66a17] text-xs">{problem}</p>}
+            {problem ? <p className="text-[#a66a17] text-xs">{problem}</p>
+                : <BobotPaket isi={Number(maxVariants)} variants={variants} />}
         </div>
     );
 };

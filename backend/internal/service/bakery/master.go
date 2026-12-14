@@ -28,7 +28,7 @@ var jenisValid = map[string]bool{"tanpa_topping": true, "bertopping": true, "cam
 //
 //	tanpa topping : 1,00
 //	bertopping    : 0,41 x isi box
-//	campuran      : 0,41 x roti bertopping + roti tanpa topping / isi box
+//	campuran      : 0,41 x roti bertopping + roti tanpa topping / 3
 func HitungBobot(jenis string, isi, topping int) float64 {
 	perRoti := bobotPatokan / isiPatokan
 	b := 1.0
@@ -36,7 +36,7 @@ func HitungBobot(jenis string, isi, topping int) float64 {
 	case "bertopping":
 		b = perRoti * float64(isi)
 	case "campuran":
-		b = perRoti*float64(topping) + float64(isi-topping)/float64(isi)
+		b = perRoti*float64(topping) + float64(isi-topping)/isiPatokan
 	}
 	return math.Round(b*100) / 100
 }
@@ -173,6 +173,12 @@ func (s Service) PatchProduct(ctx context.Context, id int64, in bakery.ReqPatchP
 		in.IsiBox == nil && in.IsiTopping == nil && in.MaksVarian == nil && in.Variants == nil {
 		return fmt.Errorf("%w: tidak ada yang diubah", bakery.ErrValidation)
 	}
+	// Cek penanda varian sebelum mengubah nama, harga, atau komposisi.
+	if in.Variants != nil {
+		if err := checkJenisVarian(*in.Variants); err != nil {
+			return err
+		}
+	}
 	if in.Nama != nil || in.Harga != nil || in.Aktif != nil {
 		if err := s.UpdateProduct(ctx, id, in.Nama, in.Harga, in.Aktif); err != nil {
 			return err
@@ -216,7 +222,7 @@ func (s Service) UpdateProductVariants(ctx context.Context, id int64, maks *int,
 		}
 		for _, v := range cur {
 			aktif := v.Aktif
-			in = append(in, bakery.VariantInput{ID: v.ID, Nama: v.Nama, OpsiLabel: v.OpsiLabel, OpsiPilihan: v.OpsiPilihan, Aktif: &aktif})
+			in = append(in, bakery.VariantInput{ID: v.ID, Nama: v.Nama, OpsiLabel: v.OpsiLabel, OpsiPilihan: v.OpsiPilihan, Bertopping: v.Bertopping, Aktif: &aktif})
 		}
 	}
 	variants, err := NormVariants(m, in)

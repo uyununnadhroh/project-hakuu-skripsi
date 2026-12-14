@@ -7,10 +7,12 @@ import (
 )
 
 func TestCheckVariants(t *testing.T) {
+	yes, no := true, false
 	avail := []bakery.ProductVariant{
-		{ID: 1, Nama: "Coklat"},
-		{ID: 2, Nama: "Keju"},
-		{ID: 3, Nama: "Lava", OpsiLabel: "Isian selai", OpsiPilihan: []string{"Stroberi", "Blueberry"}},
+		{ID: 1, Bertopping: &yes, Nama: "Coklat"},
+		{ID: 2, Bertopping: &no, Nama: "Keju"},
+		{ID: 4, Nama: "Belum diatur"},
+		{ID: 3, Bertopping: &no, Nama: "Lava", OpsiLabel: "Isian selai", OpsiPilihan: []string{"Stroberi", "Blueberry"}},
 	}
 	v := func(id int64, opsi string) bakery.ItemVariant { return bakery.ItemVariant{VariantID: id, Opsi: opsi} }
 
@@ -22,6 +24,7 @@ func TestCheckVariants(t *testing.T) {
 	}{
 		{"produk biasa tanpa varian", 0, nil, true},
 		{"produk biasa membawa varian", 0, []bakery.ItemVariant{v(1, "")}, false},
+		{"belum diatur", 2, []bakery.ItemVariant{v(1, ""), v(4, "")}, false},
 		{"paket lengkap", 2, []bakery.ItemVariant{v(1, ""), v(2, "")}, true},
 		{"paket kurang varian", 2, []bakery.ItemVariant{v(1, "")}, false},
 		{"paket kelebihan varian", 2, []bakery.ItemVariant{v(1, ""), v(2, ""), v(3, "Stroberi")}, false},
@@ -33,7 +36,7 @@ func TestCheckVariants(t *testing.T) {
 		{"opsi di varian tanpa opsi", 2, []bakery.ItemVariant{v(1, "Stroberi"), v(2, "")}, false},
 	}
 	for _, c := range cases {
-		err := CheckVariants(c.maks, avail, c.chosen)
+		_, err := CheckVariants(c.maks, avail, c.chosen)
 		if (err == nil) != c.ok {
 			t.Errorf("%s: ok=%v, err=%v", c.name, c.ok, err)
 		}
@@ -43,7 +46,7 @@ func TestCheckVariants(t *testing.T) {
 func TestNormVariants(t *testing.T) {
 	off := false
 	v := func(nama string, opsi ...string) bakery.VariantInput {
-		return bakery.VariantInput{Nama: nama, OpsiPilihan: opsi}
+		return bakery.VariantInput{Nama: nama, Bertopping: &off, OpsiPilihan: opsi}
 	}
 	mati := bakery.VariantInput{Nama: "Abon", Aktif: &off}
 
@@ -57,6 +60,7 @@ func TestNormVariants(t *testing.T) {
 		{"produk biasa diberi varian", 0, []bakery.VariantInput{v("Coklat")}, false},
 		{"isi paket negatif", -1, nil, false},
 		{"isi paket terlalu besar", MaxIsiPaket + 1, nil, false},
+		{"tanpa jenis", 1, []bakery.VariantInput{{Nama: "Keju"}}, false},
 		{"paket pas", 2, []bakery.VariantInput{v("Coklat"), v("Keju")}, true},
 		{"varian aktif kurang", 3, []bakery.VariantInput{v("Coklat"), v("Keju"), mati}, false},
 		{"nama kosong", 1, []bakery.VariantInput{v("  ")}, false},
@@ -73,7 +77,7 @@ func TestNormVariants(t *testing.T) {
 	}
 
 	// dirapikan: nama/opsi di-trim, label bawaan "Pilihan", aktif bawaan true
-	out, err := NormVariants(1, []bakery.VariantInput{{Nama: " Lava ", OpsiPilihan: []string{" Stroberi "}}, mati})
+	out, err := NormVariants(1, []bakery.VariantInput{{Nama: " Lava ", Bertopping: &off, OpsiPilihan: []string{" Stroberi "}}, mati})
 	if err != nil {
 		t.Fatal(err)
 	}
