@@ -88,6 +88,7 @@ const (
 					WHERE l.order_id = o.id AND l.aksi IN ('digeser','dimajukan'))
 				WHERE o.status IN ('baru','terjadwal') AND r.tipe = 'tetap' AND r.lembur = 0
 					AND r.tanggal = o.hari_produksi AND r.tanggal > ?
+					AND (? = '' OR (r.tanggal = ? AND r.tanggal = DATE(o.waktu_kirim)))
 				ORDER BY r.tanggal, r.id FOR UPDATE`
 
 	getRiskOrders  = "GetRiskOrders"

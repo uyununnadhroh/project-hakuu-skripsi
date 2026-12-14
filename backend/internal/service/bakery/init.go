@@ -55,7 +55,7 @@ type BakeryData interface {
 	MarkLateOrders(ctx context.Context, tx *sqlx.Tx, now time.Time) error
 	GetOrdersForRescore(ctx context.Context, tx *sqlx.Tx) ([]bakery.ScoreRow, error)
 	UpdateOrderScore(ctx context.Context, tx *sqlx.Tx, id int64, sc bakery.Score, now time.Time) error
-	GetRebalanceItems(ctx context.Context, tx *sqlx.Tx, today string) ([]bakery.RebalanceItem, error)
+	GetRebalanceItems(ctx context.Context, tx *sqlx.Tx, today, advanceFrom string) ([]bakery.RebalanceItem, error)
 	GetRiskOrders(ctx context.Context, tx *sqlx.Tx, today string) ([]bakery.RiskOrder, error)
 	ListOrders(ctx context.Context, status string, limit int) ([]bakery.OrderRow, error)
 	GetOrderByID(ctx context.Context, id int64) ([]bakery.OrderRow, error)

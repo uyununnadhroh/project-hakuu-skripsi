@@ -70,7 +70,7 @@ func TestRebalanceAfterCancellation(t *testing.T) {
 			if err := e.svc.Transition(context.Background(), morning, "cancel", "penjual"); err != nil {
 				t.Fatal(err)
 			}
-			e.runHours(t, 1)
+			// Periksa segera setelah API batal selesai, tanpa menunggu job per jam.
 			e.checkSchedule(t, flexible, "2026-10-13", 1)
 			e.runHours(t, 2)
 			e.checkSchedule(t, flexible, "2026-10-13", 1)
@@ -87,12 +87,13 @@ func TestRebalanceLockedDays(t *testing.T) {
 			e := setup(t, 400, 0)
 			morning := e.order(t, 350, at(14, 9, 0))
 			flex := e.order(t, 100, at(14, 15, 0))
-			if err := e.svc.Transition(context.Background(), morning.OrderID, "cancel", "penjual"); err != nil {
-				t.Fatal(err)
-			}
 			if _, err := e.db.Exec(`UPDATE daily_capacity SET terkunci=1 WHERE tanggal=?`, day); err != nil {
 				t.Fatal(err)
 			}
+			if err := e.svc.Transition(context.Background(), morning.OrderID, "cancel", "penjual"); err != nil {
+				t.Fatal(err)
+			}
+			e.checkSchedule(t, flex.OrderID, "2026-10-14", 0)
 			e.runHours(t, 2)
 			e.checkSchedule(t, flex.OrderID, "2026-10-14", 0)
 		})
@@ -179,4 +180,30 @@ func TestRebalanceCapacityIncrease(t *testing.T) {
 	}
 	e.runHours(t, 2)
 	e.checkSchedule(t, flex.OrderID, "2026-10-13", 1)
+}
+
+func TestCancelRestoresWPSImmediately(t *testing.T) {
+	e := setup(t, 800, 0)
+	ctx := context.Background()
+	// Ada 500 box yang wajib H-1. Pesanan sore 200 box masih muat.
+	e.order(t, 300, at(15, 8, 0))
+	e.order(t, 200, at(15, 9, 0))
+	flex := e.order(t, 200, at(15, 15, 0))
+	e.checkSchedule(t, flex.OrderID, "2026-10-14", 0)
+	trigger := e.order(t, 250, at(15, 10, 0))
+	if len(trigger.Moved) != 1 || trigger.Moved[0].OrderID != flex.OrderID {
+		t.Fatalf("pesanan sore harus digeser WPS: %+v", trigger)
+	}
+	e.checkSchedule(t, flex.OrderID, "2026-10-15", 0)
+	other := e.order(t, 100, at(18, 14, 0))
+	if err := e.svc.Transition(ctx, trigger.OrderID, "cancel", "penjual"); err != nil {
+		t.Fatal(err)
+	}
+	e.checkSchedule(t, flex.OrderID, "2026-10-14", 1)
+	e.checkSchedule(t, other.OrderID, "2026-10-17", 0)
+	if e.used(t, "2026-10-14") != 700 || e.used(t, "2026-10-15") != 0 {
+		t.Errorf("setelah batal: H-1=%d, H=%d", e.used(t, "2026-10-14"), e.used(t, "2026-10-15"))
+	}
+	e.runHours(t, 2)
+	e.checkSchedule(t, flex.OrderID, "2026-10-14", 1)
 }

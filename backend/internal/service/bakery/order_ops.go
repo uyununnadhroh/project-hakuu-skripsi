@@ -9,10 +9,19 @@ import (
 	"time"
 
 	"bakery-scheduler/internal/entity/bakery"
+
+	"github.com/jmoiron/sqlx"
 )
 
 // Transition mengubah status order: start, complete, cancel.
 func (s Service) Transition(ctx context.Context, orderID int64, action, actor string) error {
+	_, err := retryDeadlock(func() (struct{}, error) {
+		return struct{}{}, s.transitionOnce(ctx, orderID, action, actor)
+	})
+	return err
+}
+
+func (s Service) transitionOnce(ctx context.Context, orderID int64, action, actor string) error {
 	now := s.now()
 	tx, err := s.bakery.BeginTx(ctx)
 	if err != nil {
@@ -81,6 +90,27 @@ func (s Service) Transition(ctx context.Context, orderID int64, action, actor st
 	if err := s.audit(ctx, tx, orderID, actor, "status_"+to,
 		map[string]string{"status": status}, map[string]string{"status": to}, ""); err != nil {
 		return err
+	}
+	// Pembatalan dan pemajuan harus terlihat bersamaan saat daftar dimuat ulang.
+	// Tulis audit batal dahulu agar penggeseran proaktif juga bisa dibalik.
+	if to == "batal" {
+		day, err := s.bakery.GetOrderProductionDay(ctx, tx, orderID)
+		if err != nil {
+			return err
+		}
+		if day.Valid && day.String >= fmtDay(now) {
+			freed, err := s.parseDay(day.String)
+			if err != nil {
+				return err
+			}
+			set, err := s.loadSettings(ctx, tx)
+			if err != nil {
+				return err
+			}
+			if err := s.moveReservations(ctx, tx, now, set, fmtDay(AddDays(freed, 1))); err != nil {
+				return err
+			}
+		}
 	}
 	return tx.Commit()
 }
@@ -184,7 +214,36 @@ func (s Service) rebalanceOnce(ctx context.Context) error {
 	}
 	defer tx.Rollback()
 
-	all, err := s.bakery.GetRebalanceItems(ctx, tx, fmtDay(today))
+	if err := s.moveReservations(ctx, tx, now, set, ""); err != nil {
+		return err
+	}
+
+	// At risk
+	if now.Hour() >= set.ProductionEndHour-set.WarnHours {
+		risky, err := s.bakery.GetRiskOrders(ctx, tx, fmtDay(today))
+		if err != nil {
+			return err
+		}
+		for _, r := range risky {
+			if err := s.bakery.UpdateOrderStatus(ctx, tx, r.ID, "at_risk"); err != nil {
+				return err
+			}
+			if err := s.audit(ctx, tx, r.ID, "sistem", "at_risk", nil, nil, "Belum mulai diproduksi padahal jam produksi hari ini hampir selesai"); err != nil {
+				return err
+			}
+			if err := s.notify(ctx, tx, r.ID, fmt.Sprintf("Order %s berisiko terlambat: belum mulai diproduksi.", r.Kode)); err != nil {
+				return err
+			}
+		}
+	}
+	return tx.Commit()
+}
+
+// moveReservations menjalankan kedua arah untuk job per jam. Saat ada
+// pembatalan, advanceFrom membatasi pemajuan ke pesanan hari H yang
+// H-1-nya baru dibebaskan, tanpa menggeser pesanan lain ke hari H.
+func (s Service) moveReservations(ctx context.Context, tx *sqlx.Tx, now time.Time, set bakery.Settings, advanceFrom string) error {
+	all, err := s.bakery.GetRebalanceItems(ctx, tx, fmtDay(now), advanceFrom)
 	if err != nil {
 		return err
 	}
@@ -211,7 +270,7 @@ func (s Service) rebalanceOnce(ctx context.Context) error {
 		switch {
 		case it.Cur.Equal(h):
 			items = append(items, transfer{it, prev, true})
-		case it.Cur.Equal(prev) && it.LastMove == "" && DeadlineDay(delivery, set).Equal(h):
+		case advanceFrom == "" && it.Cur.Equal(prev) && it.LastMove == "" && DeadlineDay(delivery, set).Equal(h):
 			items = append(items, transfer{it, h, false})
 		}
 	}
@@ -290,24 +349,5 @@ func (s Service) rebalanceOnce(ctx context.Context) error {
 			return err
 		}
 	}
-
-	// At risk
-	if now.Hour() >= set.ProductionEndHour-set.WarnHours {
-		risky, err := s.bakery.GetRiskOrders(ctx, tx, fmtDay(today))
-		if err != nil {
-			return err
-		}
-		for _, r := range risky {
-			if err := s.bakery.UpdateOrderStatus(ctx, tx, r.ID, "at_risk"); err != nil {
-				return err
-			}
-			if err := s.audit(ctx, tx, r.ID, "sistem", "at_risk", nil, nil, "Belum mulai diproduksi padahal jam produksi hari ini hampir selesai"); err != nil {
-				return err
-			}
-			if err := s.notify(ctx, tx, r.ID, fmt.Sprintf("Order %s berisiko terlambat: belum mulai diproduksi.", r.Kode)); err != nil {
-				return err
-			}
-		}
-	}
-	return tx.Commit()
+	return nil
 }

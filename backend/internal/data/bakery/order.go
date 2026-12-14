@@ -146,8 +146,8 @@ func (d Data) UpdateOrderScore(ctx context.Context, tx *sqlx.Tx, id int64, sc ba
 }
 
 // GetRebalanceItems order baru/terjadwal yang hari produksinya setelah hari ini (Deadline/Cur belum di-parse).
-func (d Data) GetRebalanceItems(ctx context.Context, tx *sqlx.Tx, today string) ([]bakery.RebalanceItem, error) {
-	rows, err := d.st(ctx, tx, getRebalanceItems).QueryxContext(ctx, today)
+func (d Data) GetRebalanceItems(ctx context.Context, tx *sqlx.Tx, today, advanceFrom string) ([]bakery.RebalanceItem, error) {
+	rows, err := d.st(ctx, tx, getRebalanceItems).QueryxContext(ctx, today, advanceFrom, advanceFrom)
 	if err != nil {
 		return nil, err
 	}
